@@ -66,11 +66,38 @@ jobs:
           name: unit-test-report-${{ env.short_sha }}
           path: app/build/reports/tests/testDebugUnitTest/
 
+      # keystore de release guardado no cache do Actions: mesma
+      # assinatura entre builds, então instala por cima sem
+      # perder as configurações do player. Atenção: cache do
+      # GitHub expira (7 dias sem uso / limite de 10 GB do repo);
+      # se expirar, uma chave nova é gerada e a assinatura muda.
+      - name: Cache signing keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.rex-signing
+          key: rex-release-keystore-v1
+
+      - name: Prepare signing keystore
+        run: |
+          mkdir -p ~/.rex-signing
+          if [ ! -f ~/.rex-signing/release.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.rex-signing/release.keystore \
+              -alias rex -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass rex-release -keypass rex-release \
+              -dname "CN=REX Player fork, O=brunodavi, C=BR"
+          fi
+
       - name: Build
         run: |
           chmod +x ./gradlew
-          # debug já sai assinado com a chave debug do próprio build (instalável)
-          ./gradlew assembleDebug --build-cache --parallel --stacktrace
+          # release: pacote original (xyz.mpv.rex), minificado,
+          # todas as arquiteturas + universal
+          ./gradlew assembleRelease --build-cache --parallel --stacktrace \
+            -PreleaseKeyStore="$HOME/.rex-signing/release.keystore" \
+            -PreleaseKeyStorePassword=rex-release \
+            -PreleaseKeyAlias=rex \
+            -PreleaseKeyPassword=rex-release
 
       # release fixa: os assets são substituídos a cada build (mesmo nome de arquivo)
       - name: Publish (GitHub)
@@ -82,7 +109,7 @@ jobs:
           prerelease: true
           make_latest: false
           body: |
-            APK de teste (debug) — atualizado a cada build.
+            APK de teste (release, todas as arquiteturas) — atualizado a cada build.
             Commit: ${{ env.short_sha }}
             Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          files: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          files: app/build/outputs/apk/release/*.apk
