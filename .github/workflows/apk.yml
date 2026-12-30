@@ -22,6 +22,7 @@ jobs:
           echo "version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)" >> "$GITHUB_ENV"
           echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
+      # cache: "gradle" guarda dependências e wrapper entre builds
       - name: Use JDK
         uses: actions/setup-java@v4
         with:
@@ -29,11 +30,33 @@ jobs:
           java-version: "17"
           cache: "gradle"
 
+      # build cache do Gradle: reusa saída de tasks que não mudaram
+      - name: Cache Gradle build cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/build-cache-*
+          key: gradle-build-cache-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-build-cache-${{ runner.os }}-
+
+      # caches incrementais do Kotlin/Compose e transforms do AGP
+      - name: Cache Kotlin and transforms
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/transforms-*
+            ~/.gradle/caches/journal-*
+            app/build/kotlin
+          key: kotlin-cache-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}-${{ github.sha }}
+          restore-keys: |
+            kotlin-cache-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}-
+            kotlin-cache-${{ runner.os }}-
+
       - name: Build
         run: |
           chmod +x ./gradlew
           # debug já sai assinado com a chave debug do próprio build (instalável)
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --build-cache --parallel --stacktrace
 
       # release fixa: os assets são substituídos a cada build (mesmo nome de arquivo)
       - name: Publish (GitHub)
