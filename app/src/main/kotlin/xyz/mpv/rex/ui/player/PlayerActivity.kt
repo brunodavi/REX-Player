@@ -919,6 +919,9 @@ class PlayerActivity :
       }
       if (isM3uIntent(intent) || isUriM3U(playableUri)) {
         val m3uSourceUri = extractUriFromIntent(intent) ?: Uri.parse(playableUri)
+        // HLS intents skip playDirectMedia, so ask for lazy
+        // qualities here too or the quality button never appears.
+        fetchLazyQualities(playableUri)
         loadM3uPlaylistOrPlayDirectly(m3uSourceUri, playableUri)
       } else {
         loadMediaOrResolveWebStream(playableUri)
