@@ -1,0 +1,51 @@
+name: Generate APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set build info
+        run: |
+          echo "version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)" >> "$GITHUB_ENV"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Use JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "gradle"
+
+      - name: Build
+        run: |
+          chmod +x ./gradlew
+          # debug já sai assinado com a chave debug do próprio build (instalável)
+          ./gradlew assembleDebug --stacktrace
+
+      # release fixa: os assets são substituídos a cada build (mesmo nome de arquivo)
+      - name: Publish (GitHub)
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: test-build
+          name: "Test build (v${{ env.version }})"
+          prerelease: true
+          make_latest: false
+          body: |
+            APK de teste (debug) — atualizado a cada build.
+            Commit: ${{ env.short_sha }}
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          files: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
