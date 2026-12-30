@@ -268,7 +268,8 @@ class PlayerActivity :
         }
         player.applyAnime4KShaders()
 
-        if (property == "video-params/h" && value > 0) {
+        if (property == "video-params/h" && value > 0 &&
+          !isQualitySwitching && pendingPreferredQuality == null) {
           val qualities = viewModel.availableVideoQualities.value
           if (qualities.isNotEmpty()) {
             val current = viewModel.currentVideoQuality.value
@@ -658,6 +659,7 @@ class PlayerActivity :
   private var currentActiveWebSubtitles: Map<String, String>? = null
   private var currentResolvedStream: ResolvedStream? = null
   private var isQualitySwitching = false
+  private var pendingPreferredQuality: VideoQuality? = null
   private var webSubtitlesJob: kotlinx.coroutines.Job? = null
   private var autoloadSubtitlesJob: kotlinx.coroutines.Job? = null
   internal var isOrientationRestored: Boolean
@@ -1203,7 +1205,16 @@ class PlayerActivity :
             preferred ?: qualities.first(),
           )
           if (preferred != null && preferred != qualities.first()) {
-            switchVideoQuality(preferred)
+            // Switching before mpv finished loading the item gets
+            // dropped (toast shows, first quality keeps playing),
+            // so defer to handleFileLoaded when not loaded yet.
+            val loaded = (MPVLib.getPropertyDouble("duration")
+              ?: 0.0) > 0
+            if (loaded) {
+              switchVideoQuality(preferred)
+            } else {
+              pendingPreferredQuality = preferred
+            }
           }
         }
       }
@@ -2422,6 +2433,11 @@ class PlayerActivity :
       val loadedDurationSec = MPVLib.getPropertyDouble("duration") ?: 0.0
       viewModel.onFileLoaded(loadedDurationSec)
       return
+    }
+
+    pendingPreferredQuality?.let { preferred ->
+      pendingPreferredQuality = null
+      switchVideoQuality(preferred)
     }
 
     // Extract fileName from intent only if not already set
