@@ -52,6 +52,20 @@ jobs:
             kotlin-cache-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}-
             kotlin-cache-${{ runner.os }}-
 
+      # testes unitários antes do APK: se quebrar, nem gera build
+      - name: Unit tests
+        run: |
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest --build-cache --parallel --stacktrace
+
+      # relatório dos testes, mesmo quando falham
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report-${{ env.short_sha }}
+          path: app/build/reports/tests/testDebugUnitTest/
+
       - name: Build
         run: |
           chmod +x ./gradlew
