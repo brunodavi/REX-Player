@@ -1189,7 +1189,22 @@ class PlayerActivity :
             videoUrl = playableUri,
             availableQualities = qualities,
           )
-          viewModel.setAvailableVideoQualities(qualities, qualities.first())
+          // Honor "make default": the item starts on the first
+          // quality, so switch to the saved height when it
+          // differs. Runs per playlist item, so the preference
+          // carries to next episodes.
+          val prefHeight = ytdlPreferences.qualityPreference.get()
+            .toIntOrNull()
+          val preferred = prefHeight?.let { height ->
+            qualities.firstOrNull { it.height == height }
+          }
+          viewModel.setAvailableVideoQualities(
+            qualities,
+            preferred ?: qualities.first(),
+          )
+          if (preferred != null && preferred != qualities.first()) {
+            switchVideoQuality(preferred)
+          }
         }
       }
     }
