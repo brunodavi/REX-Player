@@ -1211,7 +1211,7 @@ class PlayerActivity :
             val loaded = (MPVLib.getPropertyDouble("duration")
               ?: 0.0) > 0
             if (loaded) {
-              switchVideoQuality(preferred)
+              switchVideoQuality(preferred, startAtBeginning = true)
             } else {
               pendingPreferredQuality = preferred
             }
@@ -1475,7 +1475,10 @@ class PlayerActivity :
     }
   }
 
-  internal fun switchVideoQuality(quality: VideoQuality?) {
+  internal fun switchVideoQuality(
+    quality: VideoQuality?,
+    startAtBeginning: Boolean = false,
+  ) {
     val resolved = currentResolvedStream ?: return
     val targetStreamUrl: String
     val isDASH: Boolean
@@ -1508,8 +1511,14 @@ class PlayerActivity :
       }
     }
 
-    val currentPos = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
-      ?: ((viewModel.pos ?: 0).toDouble())
+    // Preferred-quality switch on a fresh item must not inherit
+    // the previous episode's position.
+    val currentPos = if (startAtBeginning) {
+      0.0
+    } else {
+      runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
+        ?: ((viewModel.pos ?: 0).toDouble())
+    }
     val isPaused = runCatching { MPVLib.getPropertyBoolean("pause") }.getOrNull() ?: false
 
     isQualitySwitching = true
@@ -2437,7 +2446,7 @@ class PlayerActivity :
 
     pendingPreferredQuality?.let { preferred ->
       pendingPreferredQuality = null
-      switchVideoQuality(preferred)
+      switchVideoQuality(preferred, startAtBeginning = true)
     }
 
     // Extract fileName from intent only if not already set
