@@ -84,6 +84,7 @@ import xyz.mpv.rex.utils.media.M3UParseResult
 import xyz.mpv.rex.domain.thumbnail.ThumbnailRepository
 import xyz.mpv.rex.domain.thumbnail.isMostlySolidThumbnail
 import xyz.mpv.rex.domain.media.model.Video
+import xyz.mpv.rex.domain.qualities.LazyQualities
 import xyz.mpv.rex.domain.ytdl.model.ResolvedStream
 import xyz.mpv.rex.domain.ytdl.model.VideoQuality
 import xyz.mpv.rex.utils.media.MediaFormatter
@@ -99,6 +100,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import java.io.File
@@ -1144,8 +1147,48 @@ class PlayerActivity :
     pendingWebChapters = null
     pendingWebSubtitles = null
     viewModel.clearVideoQualities()
+    fetchLazyQualities(playableUri)
     lifecycleScope.launch {
       loadMediaWithPlaybackState(playableUri, generation)
+    }
+  }
+
+  /**
+   * Lazy qualities by convention: an HTTP item may expose its
+   * quality/server list at "<item>/qualities" as JSON
+   * [{label, height?, url}], urls relative to the item. This
+   * lets a local server resolve streams on demand per playlist
+   * item instead of the sender resolving everything up front.
+   * Any failure (404 included) just means no quality button.
+   */
+  private fun fetchLazyQualities(playableUri: String) {
+    if (!playableUri.startsWith("http://") &&
+      !playableUri.startsWith("https://")
+    ) {
+      return
+    }
+    lifecycleScope.launch(Dispatchers.IO) {
+      val qualities = runCatching {
+        val conn = URL(LazyQualities.qualitiesUrl(playableUri))
+          .openConnection() as HttpURLConnection
+        conn.connectTimeout = 5000
+        conn.readTimeout = 15000
+        if (conn.responseCode != 200) return@runCatching emptyList()
+        LazyQualities.parse(
+          conn.inputStream.bufferedReader().readText(),
+          playableUri,
+        )
+      }.getOrDefault(emptyList())
+      if (qualities.size > 1) {
+        withContext(Dispatchers.Main) {
+          currentResolvedStream = ResolvedStream(
+            isSuccess = true,
+            videoUrl = playableUri,
+            availableQualities = qualities,
+          )
+          viewModel.setAvailableVideoQualities(qualities, qualities.first())
+        }
+      }
     }
   }
 
